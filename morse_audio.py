@@ -5,6 +5,7 @@ Generator plików audio do nauki alfabetu Morse'a.
 Każda grupa liter (np. "A E T") trafia do osobnego pliku. Dla każdego znaku:
 sygnał Morse'a -> przerwa -> głos mówiący, jaka to litera.
 Znaki mogą być nadawane po kolei albo losowo wymieszane.
+Można też nadawać całe słowa (własne lub losowe z liter grupy).
 
 Wymagania:
     pip install numpy gTTS imageio-ffmpeg
@@ -15,6 +16,9 @@ Przykłady:
     python morse_audio.py "A E T"
     python morse_audio.py "A E T" --shuffle --repeat 3 --wpm 15 --pause 1.5 -o aet.mp3
     python morse_audio.py "A E T" "I M N" "S O K" --mode random -n 20 -o lekcja_{group}.mp3
+    python morse_audio.py --words KOT DOM "ALA MA KOTA" --shuffle -o slowa.mp3
+    python morse_audio.py --words-file slowa.txt --mode random -n 30
+    python morse_audio.py "A E T M" --random-words 15 --length 3-5
 """
 
 import argparse
@@ -88,6 +92,31 @@ def morse_letter(code: str, wpm: float, freq: float, volume: float) -> np.ndarra
     return np.concatenate(parts)
 
 
+def morse_text(text: str, wpm: float, freq: float, volume: float) -> np.ndarray:
+    """Słowo lub fraza: przerwa między literami = 3 jednostki, między słowami = 7."""
+    unit = 1.2 / wpm
+    parts = []
+    for wi, word in enumerate(text.split()):
+        if wi:
+            parts.append(silence(unit * 7))
+        for li, c in enumerate(word):
+            if li:
+                parts.append(silence(unit * 3))
+            parts.append(morse_letter(MORSE[c], wpm, freq, volume))
+    return np.concatenate(parts)
+
+
+def spoken_text(item: str, lang: str, spell: bool) -> str:
+    """Co ma powiedzieć głos: nazwę litery, całe słowo albo słowo przeliterowane."""
+    if lang != "pl":
+        return ", ".join(item) if spell and len(item) > 1 else item.lower()
+    if len(item) == 1:
+        return SPOKEN_PL.get(item, item)
+    if spell:
+        return ", ".join(SPOKEN_PL.get(c, c) for c in item if not c.isspace())
+    return item.lower()
+
+
 def ffmpeg() -> str:
     """Ścieżka do ffmpeg: systemowy z PATH albo dostarczony przez pip (imageio-ffmpeg)."""
     path = shutil.which("ffmpeg")
@@ -152,6 +181,36 @@ def parse_group(text: str) -> list[str]:
     return chars
 
 
+def parse_words(words: list[str]) -> list[str]:
+    """Normalizuje słowa/frazy (wielkie litery, pojedyncze spacje) i sprawdza znaki."""
+    out = []
+    for w in words:
+        w = " ".join(w.upper().split())
+        if not w:
+            continue
+        bad = sorted({c for c in w if c != " " and c not in MORSE})
+        if bad:
+            sys.exit(f"Nieznane znaki {''.join(bad)} w słowie '{w}'")
+        if w not in out:
+            out.append(w)
+    if not out:
+        sys.exit("Brak słów do nadania")
+    return out
+
+
+def read_words_file(path: str) -> list[str]:
+    """Jedno słowo lub fraza w linii; linie zaczynające się od # są pomijane."""
+    with open(path, encoding="utf-8") as f:
+        return [ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
+
+
+def random_words(group: list[str], n: int, length: str, rng: random.Random) -> list[str]:
+    """n losowych 'słów' z liter grupy; length to np. '5' albo zakres '3-6'."""
+    lo, _, hi = length.partition("-")
+    lo, hi = int(lo), int(hi or lo)
+    return ["".join(rng.choice(group) for _ in range(rng.randint(lo, hi))) for _ in range(n)]
+
+
 def build_sequence(group: list[str], repeat: int, mode: str, count: int | None,
                    rng: random.Random) -> list[str]:
     """
@@ -184,41 +243,58 @@ def build_sequence(group: list[str], repeat: int, mode: str, count: int | None,
     return seq
 
 
-def output_name(template: str, group: list[str], many: bool) -> str:
+def output_name(template: str, name: str, many: bool) -> str:
     if "{group}" in template:
-        return template.replace("{group}", "".join(group))
-    if many:  # kilka grup -> dopisz nazwę grupy przed rozszerzeniem
+        return template.replace("{group}", name)
+    if many:  # kilka plików -> dopisz nazwę grupy przed rozszerzeniem
         base, dot, ext = template.rpartition(".")
-        return f"{base}_{''.join(group)}.{ext}" if dot else f"{template}_{''.join(group)}"
+        return f"{base}_{name}.{ext}" if dot else f"{template}_{name}"
     return template
 
 
 def main() -> None:
     p = argparse.ArgumentParser(
-        description="Morse + głos: generator audio do nauki, oparty o grupy liter.",
-        epilog='Przykład: python morse_audio.py "A E T" "I M N" --mode shuffle -r 3 -o lekcja.mp3 '
-               "(powstaną lekcja_AET.mp3 i lekcja_IMN.mp3)",
+        description="Morse + głos: generator audio do nauki, oparty o grupy liter i słowa.",
+        epilog='Przykłady:\n'
+               '  python morse_audio.py "A E T" "I M N" --shuffle -r 3 -o lekcja.mp3\n'
+               '  python morse_audio.py --words KOT DOM TATA --shuffle -o slowa.mp3\n'
+               '  python morse_audio.py --words-file slowa.txt --mode random -n 30\n'
+               '  python morse_audio.py "A E T M" --random-words 15 --length 3-5',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    p.add_argument("groups", nargs="+",
+    p.add_argument("groups", nargs="*",
                    help="grupy liter, każda grupa = osobny plik, np. \"A E T\" \"I M N\"")
+    src = p.add_argument_group("słowa")
+    src.add_argument("--words", nargs="+", metavar="SŁOWO",
+                     help="nadawaj podane słowa (frazę ze spacją podaj w cudzysłowie)")
+    src.add_argument("--words-file", metavar="PLIK",
+                     help="plik ze słowami: jedno słowo lub fraza w linii (# = komentarz)")
+    src.add_argument("--random-words", type=int, metavar="N",
+                     help="zamiast pojedynczych liter: N losowych 'słów' z liter każdej grupy")
+    src.add_argument("--length", default="5",
+                     help="długość losowych słów, np. 5 albo zakres 3-6 (domyślnie 5)")
+    src.add_argument("--spell", action="store_true",
+                     help="głos literuje słowo (be, a, te) zamiast je wymawiać; "
+                          "domyślnie włączone dla --random-words")
     p.add_argument("-o", "--output", default="morse.mp3",
                    help="plik wyjściowy (.wav, .mp3, ...); przy kilku grupach dopisywana jest "
                         "nazwa grupy, można też użyć {group}, np. lekcja_{group}.mp3")
-    p.add_argument("-r", "--repeat", type=int, default=1, help="ile razy powtórzyć każdy znak (domyślnie 1)")
+    p.add_argument("-r", "--repeat", type=int, default=1,
+                   help="ile razy powtórzyć każdy znak/słowo (domyślnie 1)")
     p.add_argument("-m", "--mode", choices=["order", "cycle", "shuffle", "random"], default="order",
                    help="kolejność: order = A A E E T T, cycle = A E T A E T, "
-                        "shuffle = losowo wymieszane (każdy znak tyle samo razy), "
-                        "random = losowanie z grupy (domyślnie order)")
+                        "shuffle = losowo wymieszane (każdy element tyle samo razy), "
+                        "random = losowanie z listy (domyślnie order)")
     p.add_argument("--shuffle", action="store_const", const="shuffle", dest="mode",
                    help="skrót dla --mode shuffle")
     p.add_argument("-n", "--count", type=int,
-                   help="liczba znaków w trybie random (domyślnie rozmiar grupy * repeat)")
+                   help="liczba elementów w trybie random (domyślnie rozmiar listy * repeat)")
     p.add_argument("--seed", type=int, help="ziarno losowania (ta sama kolejność przy kolejnym uruchomieniu)")
     p.add_argument("-w", "--wpm", type=float, default=20, help="prędkość nadawania w słowach/min (domyślnie 20)")
     p.add_argument("-p", "--pause", type=float, default=1.0,
                    help="przerwa [s] między Morsem a głosem (domyślnie 1.0)")
     p.add_argument("-g", "--gap", type=float, default=1.5,
-                   help="przerwa [s] po głosie, przed kolejnym znakiem (domyślnie 1.5)")
+                   help="przerwa [s] po głosie, przed kolejnym elementem (domyślnie 1.5)")
     p.add_argument("--freq", type=float, default=700, help="częstotliwość tonu w Hz (domyślnie 700)")
     p.add_argument("--volume", type=float, default=0.6, help="głośność tonu 0..1 (domyślnie 0.6)")
     p.add_argument("--lang", default="pl", help="język głosu (domyślnie pl)")
@@ -228,26 +304,45 @@ def main() -> None:
     args = p.parse_args()
 
     rng = random.Random(args.seed)
-    groups = [parse_group(g) for g in args.groups]
-    voice_cache: dict[str, np.ndarray] = {}
 
-    for group in groups:
-        sequence = build_sequence(group, args.repeat, args.mode, args.count, rng)
-        print(f"Grupa {' '.join(group)}: {' '.join(sequence)}")
+    # Lista (nazwa, elementy, literować?) - jeden wpis = jeden plik
+    jobs: list[tuple[str, list[str], bool]] = []
+    word_list = list(args.words or [])
+    if args.words_file:
+        word_list += read_words_file(args.words_file)
+    if word_list:
+        jobs.append(("slowa", parse_words(word_list), args.spell))
+    for g in args.groups:
+        group = parse_group(g)
+        name = "".join(group)
+        if args.random_words:
+            jobs.append((name, random_words(group, args.random_words, args.length, rng), True))
+        else:
+            jobs.append((name, group, False))
+    if not jobs:
+        p.error("podaj grupę liter (np. \"A E T\") albo --words / --words-file")
+
+    voice_cache: dict[str, np.ndarray] = {}
+    for name, items, spell in jobs:
+        if args.random_words and name != "slowa":
+            sequence = [w for w in items for _ in range(args.repeat)]  # już losowe
+        else:
+            sequence = build_sequence(items, args.repeat, args.mode, args.count, rng)
+        print(f"{name}: {' | '.join(sequence)}")
 
         parts = [silence(0.5)]
-        for c in sequence:
-            parts.append(morse_letter(MORSE[c], args.wpm, args.freq, args.volume))
+        for item in sequence:
+            parts.append(morse_text(item, args.wpm, args.freq, args.volume))
             if not args.no_voice:
-                if c not in voice_cache:
-                    voice_cache[c] = speak(SPOKEN_PL.get(c, c) if args.lang == "pl" else c,
-                                           args.lang, args.engine)
+                text = spoken_text(item, args.lang, spell)
+                if text not in voice_cache:
+                    voice_cache[text] = speak(text, args.lang, args.engine)
                 parts.append(silence(args.pause))
-                parts.append(voice_cache[c])
+                parts.append(voice_cache[text])
             parts.append(silence(args.gap))
 
         audio = np.concatenate(parts)
-        out = output_name(args.output, group, len(groups) > 1)
+        out = output_name(args.output, name, len(jobs) > 1)
         save(audio, out)
         print(f"  -> zapisano {out} ({len(audio) / SAMPLE_RATE:.1f} s)")
 

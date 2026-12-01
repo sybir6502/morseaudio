@@ -1,0 +1,8 @@
+# Przykładowa lista słów: jedno słowo lub fraza w linii
+TATA
+MAMA
+KOT
+DOM
+NOS
+SOK
+ALA MA KOTA

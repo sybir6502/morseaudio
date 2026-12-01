@@ -1,6 +1,6 @@
 # morseaudio
 
-Generator plików audio do nauki alfabetu Morse'a, oparty o grupy liter (np. `A E T`). Każda grupa trafia do osobnego pliku. Dla każdego znaku skrypt nadaje go Morse'em, robi zadaną przerwę, a potem głos po polsku mówi, jaka to litera. Znaki mogą iść po kolei albo w losowej kolejności.
+Generator plików audio do nauki alfabetu Morse'a, oparty o grupy liter (np. `A E T`). Każda grupa trafia do osobnego pliku. Dla każdego znaku skrypt nadaje go Morse'em, robi zadaną przerwę, a potem głos po polsku mówi, jaka to litera. Znaki mogą iść po kolei albo w losowej kolejności. Można też nadawać całe słowa: własne albo losowe, złożone z liter danej grupy.
 
 ## Instalacja
 
@@ -29,6 +29,25 @@ python morse_audio.py "A E T" --engine espeak -o aet.wav
 
 Grupę można zapisać jako `"A E T"`, `AET` albo `A,E,T`.
 
+## Słowa
+
+Własne słowa (frazę ze spacją podaj w cudzysłowie) – głos wymawia całe słowo:
+```bash
+python morse_audio.py --words KOT DOM "ALA MA KOTA" --shuffle -r 2 -o slowa.mp3
+```
+
+Słowa z pliku (jedno słowo lub fraza w linii, `#` to komentarz; przykład: `przyklad_slowa.txt`):
+```bash
+python morse_audio.py --words-file przyklad_slowa.txt --mode random -n 30 -o slowa.mp3
+```
+
+Losowe „słowa” złożone tylko z liter grupy – głos je literuje (np. „te, a, em”):
+```bash
+python morse_audio.py "A E T M" --random-words 15 --length 3-5 -o grupy.mp3
+```
+
+`--spell` sprawia, że głos literuje także zwykłe słowa zamiast je wymawiać. Między literami w słowie jest przerwa 3 jednostek, między słowami frazy 7 jednostek (standard).
+
 ## Kolejność znaków (`--mode`)
 
 | Tryb | Przykład dla `A E T`, `-r 2` |
@@ -55,6 +74,11 @@ W trybach losowych ten sam znak nie pojawia się dwa razy pod rząd. `--seed 123
 | `--volume` | głośność tonu 0..1 | 0.6 |
 | `--engine` | `gtts` (głos Google, online) albo `espeak` (offline) | gtts |
 | `--lang` | język głosu | pl |
+| `--words` | nadawaj podane słowa | — |
+| `--words-file` | nadawaj słowa z pliku | — |
+| `--random-words` | N losowych słów z liter każdej grupy | — |
+| `--length` | długość losowych słów, np. `5` lub `3-6` | 5 |
+| `--spell` | głos literuje słowo zamiast je wymawiać | — |
 | `--no-voice` | sam Morse, bez głosu | — |
 | `-o` | plik wyjściowy; przy kilku grupach dopisywana jest nazwa grupy, można też użyć `{group}` | morse.mp3 |
 
