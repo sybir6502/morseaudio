@@ -59,6 +59,24 @@ python morse_audio.py "A E T M" --random-words 15 --wpm 20 --farnsworth 10 -o gr
 
 Przerwy liczone są wzorem ARRL. `--farnsworth` musi być mniejsze niż `--wpm`. Przy pojedynczych literach zmienia się tylko brzmienie znaku (ustawione przez `--wpm`), bo odstęp między literami wyznaczają tam `--pause` i `--gap`.
 
+## Separator
+
+`--separator` (`-s`) dodaje delikatny, krótki sygnał przed każdą nową parą „Morse + głos”, żeby słuchacz wiedział, kiedy zaczyna się kolejny znak lub słowo. Sygnał jest cichszy, wyższy i miękko wybrzmiewa, więc nie myli się z tonem Morse'a.
+
+```bash
+python morse_audio.py "A E T" --shuffle -r 3 --separator -o aet.mp3
+python morse_audio.py --words KOT DOM -s --sep-first --sep-freq 900 -o slowa.mp3
+```
+
+| Opcja | Co robi | Domyślnie |
+|---|---|---|
+| `--separator` / `-s` | włącza separator | — |
+| `--sep-freq` | wysokość sygnału w Hz | 1200 |
+| `--sep-volume` | głośność 0..1 | 0.2 |
+| `--sep-length` | długość sygnału w s | 0.25 |
+| `--sep-pause` | cisza po sygnale, przed Morse'em, w s | 0.6 |
+| `--sep-first` | sygnał także przed pierwszą parą | — |
+
 ## Kolejność znaków (`--mode`)
 
 | Tryb | Przykład dla `A E T`, `-r 2` |

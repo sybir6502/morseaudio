@@ -20,6 +20,7 @@ Przykłady:
     python morse_audio.py --words-file slowa.txt --mode random -n 30
     python morse_audio.py "A E T M" --random-words 15 --length 3-5
     python morse_audio.py --words KOT DOM --wpm 20 --farnsworth 8
+    python morse_audio.py "A E T" --shuffle -r 3 --separator
 """
 
 import argparse
@@ -80,6 +81,18 @@ def tone(seconds: float, freq: float, volume: float) -> np.ndarray:
         sig[:ramp] *= env
         sig[-ramp:] *= env[::-1]
     return sig
+
+
+def soft_beep(freq: float, volume: float, seconds: float) -> np.ndarray:
+    """Delikatny sygnał separatora: sinus z miękkim narastaniem i wybrzmieniem
+    (kształt dzwoneczka), wyraźnie inny niż ostry ton Morse'a."""
+    n = int(SAMPLE_RATE * seconds)
+    t = np.arange(n) / SAMPLE_RATE
+    attack = min(int(SAMPLE_RATE * 0.01), n)
+    env = np.exp(-5 * t / seconds)  # wybrzmiewanie
+    env[:attack] *= np.linspace(0, 1, attack)
+    env[-attack:] *= np.linspace(1, 0, attack)
+    return (np.sin(2 * np.pi * freq * t) * env * volume).astype(np.float32)
 
 
 def morse_letter(code: str, wpm: float, freq: float, volume: float) -> np.ndarray:
@@ -320,6 +333,18 @@ def main() -> None:
     p.add_argument("--engine", choices=["gtts", "espeak"], default="gtts",
                    help="silnik mowy: gtts (Google, online, ładny głos) lub espeak (offline)")
     p.add_argument("--no-voice", action="store_true", help="tylko Morse, bez głosu")
+    sep = p.add_argument_group("separator (delikatny sygnał przed każdą nową parą Morse + głos)")
+    sep.add_argument("-s", "--separator", action="store_true", help="włącz separator")
+    sep.add_argument("--sep-freq", type=float, default=1200,
+                     help="wysokość sygnału separatora w Hz (domyślnie 1200)")
+    sep.add_argument("--sep-volume", type=float, default=0.2,
+                     help="głośność separatora 0..1 (domyślnie 0.2)")
+    sep.add_argument("--sep-length", type=float, default=0.25,
+                     help="długość sygnału separatora w s (domyślnie 0.25)")
+    sep.add_argument("--sep-pause", type=float, default=0.6,
+                     help="cisza [s] po separatorze, przed Morsem (domyślnie 0.6)")
+    sep.add_argument("--sep-first", action="store_true",
+                     help="separator także przed pierwszą parą")
     args = p.parse_args()
     if args.farnsworth and args.farnsworth >= args.wpm:
         p.error("--farnsworth musi być mniejsze niż --wpm (np. --wpm 20 --farnsworth 10)")
@@ -355,8 +380,14 @@ def main() -> None:
             sequence = build_sequence(items, args.repeat, args.mode, args.count, rng)
         print(f"{name}: {' | '.join(sequence)}")
 
+        separator = None
+        if args.separator:
+            separator = np.concatenate([soft_beep(args.sep_freq, args.sep_volume, args.sep_length),
+                                        silence(args.sep_pause)])
         parts = [silence(0.5)]
-        for item in sequence:
+        for i, item in enumerate(sequence):
+            if separator is not None and (i or args.sep_first):
+                parts.append(separator)
             parts.append(morse_text(item, args.wpm, args.freq, args.volume, args.farnsworth))
             if not args.no_voice:
                 text = spoken_text(item, args.lang, spell)
