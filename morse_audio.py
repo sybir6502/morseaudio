@@ -2,8 +2,9 @@
 """
 Generator plików audio do nauki alfabetu Morse'a.
 
-Dla każdej litery: sygnał Morse'a -> przerwa -> głos mówiący, jaka to litera.
-Całość powtarzana zadaną liczbę razy.
+Każda grupa liter (np. "A E T") trafia do osobnego pliku. Dla każdego znaku:
+sygnał Morse'a -> przerwa -> głos mówiący, jaka to litera.
+Znaki mogą być nadawane po kolei albo losowo wymieszane.
 
 Wymagania:
     pip install numpy gTTS
@@ -11,13 +12,14 @@ Wymagania:
     opcjonalnie espeak-ng - głos offline (--engine espeak)
 
 Przykłady:
-    python morse_audio.py ABC
-    python morse_audio.py SOS --wpm 15 --repeat 3 --pause 1.5 -o sos.mp3
-    python morse_audio.py ABCDEFGHIJKLMNOPQRSTUVWXYZ --farnsworth 8 --wpm 20
+    python morse_audio.py "A E T"
+    python morse_audio.py "A E T" --shuffle --repeat 3 --wpm 15 --pause 1.5 -o aet.mp3
+    python morse_audio.py "A E T" "I M N" "S O K" --mode random -n 20 -o lekcja_{group}.mp3
 """
 
 import argparse
 import io
+import random
 import subprocess
 import sys
 import wave
@@ -120,11 +122,83 @@ def save(audio: np.ndarray, path: str) -> None:
         )
 
 
+def parse_group(text: str) -> list[str]:
+    """'A E T', 'AET' albo 'A,E,T' -> ['A', 'E', 'T'] (bez duplikatów)."""
+    chars = []
+    for c in text.upper():
+        if c.isspace() or c in ",;":
+            continue
+        if c not in MORSE:
+            sys.exit(f"Nieznany znak '{c}' w grupie '{text}'")
+        if c not in chars:
+            chars.append(c)
+    if not chars:
+        sys.exit(f"Pusta grupa: '{text}'")
+    return chars
+
+
+def build_sequence(group: list[str], repeat: int, mode: str, count: int | None,
+                   rng: random.Random) -> list[str]:
+    """
+    mode:
+      order   - znaki po kolei, każdy powtórzony `repeat` razy pod rząd (A A E E T T)
+      cycle   - cała grupa po kolei, `repeat` razy (A E T A E T)
+      shuffle - każdy znak `repeat` razy, wszystko losowo wymieszane
+      random  - `count` losowań z grupy (domyślnie len(grupa) * repeat)
+    W trybach losowych ten sam znak nie występuje dwa razy pod rząd (o ile się da).
+    """
+    if mode == "order":
+        return [c for c in group for _ in range(repeat)]
+    if mode == "cycle":
+        return group * repeat
+    if mode == "shuffle":
+        seq = [c for c in group for _ in range(repeat)]
+        best = seq[:]
+        for _ in range(200):  # spróbuj uniknąć powtórek obok siebie
+            rng.shuffle(seq)
+            if len(group) == 1 or all(a != b for a, b in zip(seq, seq[1:])):
+                return seq
+            best = seq[:]
+        return best
+    # random
+    n = count or len(group) * repeat
+    seq: list[str] = []
+    for _ in range(n):
+        choices = [c for c in group if not seq or c != seq[-1]] or group
+        seq.append(rng.choice(choices))
+    return seq
+
+
+def output_name(template: str, group: list[str], many: bool) -> str:
+    if "{group}" in template:
+        return template.replace("{group}", "".join(group))
+    if many:  # kilka grup -> dopisz nazwę grupy przed rozszerzeniem
+        base, dot, ext = template.rpartition(".")
+        return f"{base}_{''.join(group)}.{ext}" if dot else f"{template}_{''.join(group)}"
+    return template
+
+
 def main() -> None:
-    p = argparse.ArgumentParser(description="Morse + głos: generator audio do nauki.")
-    p.add_argument("letters", help="znaki do nadania, np. ABC lub 'SOS'")
-    p.add_argument("-o", "--output", default="morse.wav", help="plik wyjściowy (.wav, .mp3, ...)")
+    p = argparse.ArgumentParser(
+        description="Morse + głos: generator audio do nauki, oparty o grupy liter.",
+        epilog='Przykład: python morse_audio.py "A E T" "I M N" --mode shuffle -r 3 -o lekcja.mp3 '
+               "(powstaną lekcja_AET.mp3 i lekcja_IMN.mp3)",
+    )
+    p.add_argument("groups", nargs="+",
+                   help="grupy liter, każda grupa = osobny plik, np. \"A E T\" \"I M N\"")
+    p.add_argument("-o", "--output", default="morse.mp3",
+                   help="plik wyjściowy (.wav, .mp3, ...); przy kilku grupach dopisywana jest "
+                        "nazwa grupy, można też użyć {group}, np. lekcja_{group}.mp3")
     p.add_argument("-r", "--repeat", type=int, default=1, help="ile razy powtórzyć każdy znak (domyślnie 1)")
+    p.add_argument("-m", "--mode", choices=["order", "cycle", "shuffle", "random"], default="order",
+                   help="kolejność: order = A A E E T T, cycle = A E T A E T, "
+                        "shuffle = losowo wymieszane (każdy znak tyle samo razy), "
+                        "random = losowanie z grupy (domyślnie order)")
+    p.add_argument("--shuffle", action="store_const", const="shuffle", dest="mode",
+                   help="skrót dla --mode shuffle")
+    p.add_argument("-n", "--count", type=int,
+                   help="liczba znaków w trybie random (domyślnie rozmiar grupy * repeat)")
+    p.add_argument("--seed", type=int, help="ziarno losowania (ta sama kolejność przy kolejnym uruchomieniu)")
     p.add_argument("-w", "--wpm", type=float, default=20, help="prędkość nadawania w słowach/min (domyślnie 20)")
     p.add_argument("-p", "--pause", type=float, default=1.0,
                    help="przerwa [s] między Morsem a głosem (domyślnie 1.0)")
@@ -132,38 +206,35 @@ def main() -> None:
                    help="przerwa [s] po głosie, przed kolejnym znakiem (domyślnie 1.5)")
     p.add_argument("--freq", type=float, default=700, help="częstotliwość tonu w Hz (domyślnie 700)")
     p.add_argument("--volume", type=float, default=0.6, help="głośność tonu 0..1 (domyślnie 0.6)")
-    p.add_argument("--lang", default="pl", help="język głosu gTTS (domyślnie pl)")
+    p.add_argument("--lang", default="pl", help="język głosu (domyślnie pl)")
     p.add_argument("--engine", choices=["gtts", "espeak"], default="gtts",
                    help="silnik mowy: gtts (Google, online, ładny głos) lub espeak (offline)")
     p.add_argument("--no-voice", action="store_true", help="tylko Morse, bez głosu")
-    p.add_argument("--shuffle", action="store_true", help="losowa kolejność znaków")
     args = p.parse_args()
 
-    chars = [c for c in args.letters.upper() if not c.isspace()]
-    unknown = [c for c in chars if c not in MORSE]
-    if unknown:
-        sys.exit(f"Nieznane znaki: {''.join(unknown)}")
-
-    sequence = [c for c in chars for _ in range(args.repeat)]
-    if args.shuffle:
-        np.random.shuffle(sequence)
-
+    rng = random.Random(args.seed)
+    groups = [parse_group(g) for g in args.groups]
     voice_cache: dict[str, np.ndarray] = {}
-    parts = [silence(0.5)]
-    for c in sequence:
-        print(f"{c}  {MORSE[c]}")
-        parts.append(morse_letter(MORSE[c], args.wpm, args.freq, args.volume))
-        if not args.no_voice:
-            if c not in voice_cache:
-                voice_cache[c] = speak(SPOKEN_PL.get(c, c) if args.lang == "pl" else c,
-                                       args.lang, args.engine)
-            parts.append(silence(args.pause))
-            parts.append(voice_cache[c])
-        parts.append(silence(args.gap))
 
-    audio = np.concatenate(parts)
-    save(audio, args.output)
-    print(f"Zapisano {args.output} ({len(audio) / SAMPLE_RATE:.1f} s)")
+    for group in groups:
+        sequence = build_sequence(group, args.repeat, args.mode, args.count, rng)
+        print(f"Grupa {' '.join(group)}: {' '.join(sequence)}")
+
+        parts = [silence(0.5)]
+        for c in sequence:
+            parts.append(morse_letter(MORSE[c], args.wpm, args.freq, args.volume))
+            if not args.no_voice:
+                if c not in voice_cache:
+                    voice_cache[c] = speak(SPOKEN_PL.get(c, c) if args.lang == "pl" else c,
+                                           args.lang, args.engine)
+                parts.append(silence(args.pause))
+                parts.append(voice_cache[c])
+            parts.append(silence(args.gap))
+
+        audio = np.concatenate(parts)
+        out = output_name(args.output, group, len(groups) > 1)
+        save(audio, out)
+        print(f"  -> zapisano {out} ({len(audio) / SAMPLE_RATE:.1f} s)")
 
 
 if __name__ == "__main__":

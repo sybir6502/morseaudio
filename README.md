@@ -1,6 +1,6 @@
 # morseaudio
 
-Generator plików audio do nauki alfabetu Morse'a. Dla każdego znaku skrypt nadaje go Morse'em, robi zadaną przerwę, a potem głos po polsku mówi, jaka to litera.
+Generator plików audio do nauki alfabetu Morse'a, oparty o grupy liter (np. `A E T`). Każda grupa trafia do osobnego pliku. Dla każdego znaku skrypt nadaje go Morse'em, robi zadaną przerwę, a potem głos po polsku mówi, jaka to litera. Znaki mogą iść po kolei albo w losowej kolejności.
 
 ## Instalacja
 
@@ -12,17 +12,42 @@ Potrzebny jest też `ffmpeg`. Do pracy bez internetu można zainstalować `espea
 
 ## Przykłady
 
+Jedna grupa, każda litera 3 razy, losowo wymieszane:
 ```bash
-python morse_audio.py ABC --repeat 3 --wpm 18 --pause 1.5 -o abc.mp3
-python morse_audio.py KMRSUAPTLOWI --repeat 2 --wpm 20 --pause 2 --shuffle -o lekcja.mp3
-python morse_audio.py SOS --engine espeak -o sos.wav
+python morse_audio.py "A E T" --shuffle --repeat 3 --wpm 18 --pause 1.5 -o aet.mp3
 ```
+
+Kilka grup naraz, po 20 losowych znaków z każdej (powstaną `lekcja_AET.mp3`, `lekcja_IMN.mp3`, `lekcja_SOK.mp3`):
+```bash
+python morse_audio.py "A E T" "I M N" "S O K" --mode random -n 20 -o lekcja.mp3
+```
+
+Bez internetu (głos espeak-ng):
+```bash
+python morse_audio.py "A E T" --engine espeak -o aet.wav
+```
+
+Grupę można zapisać jako `"A E T"`, `AET` albo `A,E,T`.
+
+## Kolejność znaków (`--mode`)
+
+| Tryb | Przykład dla `A E T`, `-r 2` |
+|---|---|
+| `order` (domyślny) | A A E E T T |
+| `cycle` | A E T A E T |
+| `shuffle` (lub `--shuffle`) | np. E A T E A T – każdy znak tyle samo razy, losowo |
+| `random` | `-n` losowań z grupy, np. T A E A T E A ... |
+
+W trybach losowych ten sam znak nie pojawia się dwa razy pod rząd. `--seed 123` daje powtarzalną kolejność.
 
 ## Parametry
 
 | Opcja | Co robi | Domyślnie |
 |---|---|---|
 | `--repeat` / `-r` | ile razy powtórzyć każdy znak | 1 |
+| `--mode` / `-m` | kolejność: `order`, `cycle`, `shuffle`, `random` | order |
+| `--count` / `-n` | liczba znaków w trybie `random` | rozmiar grupy × repeat |
+| `--seed` | ziarno losowania | — |
 | `--wpm` / `-w` | prędkość nadawania (słowa na minutę, wzorzec PARIS) | 20 |
 | `--pause` / `-p` | przerwa w sekundach między Morse'em a głosem | 1.0 |
 | `--gap` / `-g` | przerwa po głosie, przed następnym znakiem | 1.5 |
@@ -30,8 +55,7 @@ python morse_audio.py SOS --engine espeak -o sos.wav
 | `--volume` | głośność tonu 0..1 | 0.6 |
 | `--engine` | `gtts` (głos Google, online) albo `espeak` (offline) | gtts |
 | `--lang` | język głosu | pl |
-| `--shuffle` | losowa kolejność znaków | — |
 | `--no-voice` | sam Morse, bez głosu | — |
-| `-o` | plik wyjściowy (`.wav`, `.mp3`, ...) | morse.wav |
+| `-o` | plik wyjściowy; przy kilku grupach dopisywana jest nazwa grupy, można też użyć `{group}` | morse.mp3 |
 
 Obsługiwane znaki: A–Z, polskie litery (Ą Ć Ę Ł Ń Ó Ś Ź Ż), cyfry 0–9 oraz `. , ? / =`.
