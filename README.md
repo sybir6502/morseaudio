@@ -8,7 +8,7 @@ Generator plików audio do nauki alfabetu Morse'a, oparty o grupy liter (np. `A 
 pip install -r requirements.txt
 ```
 
-Potrzebny jest też `ffmpeg`. Do pracy bez internetu można zainstalować `espeak-ng` i użyć `--engine espeak`.
+Pakiet `imageio-ffmpeg` dostarcza program `ffmpeg`, więc nie trzeba go instalować osobno (jeśli ffmpeg jest już w systemie, skrypt użyje systemowego). Do pracy bez internetu można zainstalować `espeak-ng` i użyć `--engine espeak`.
 
 ## Przykłady
 

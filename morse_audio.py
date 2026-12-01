@@ -7,8 +7,8 @@ sygnał Morse'a -> przerwa -> głos mówiący, jaka to litera.
 Znaki mogą być nadawane po kolei albo losowo wymieszane.
 
 Wymagania:
-    pip install numpy gTTS
-    ffmpeg (w PATH) - do dekodowania głosu i ewentualnego zapisu MP3
+    pip install numpy gTTS imageio-ffmpeg
+    ffmpeg - systemowy (w PATH) albo z pip: pip install imageio-ffmpeg
     opcjonalnie espeak-ng - głos offline (--engine espeak)
 
 Przykłady:
@@ -20,6 +20,7 @@ Przykłady:
 import argparse
 import io
 import random
+import shutil
 import subprocess
 import sys
 import wave
@@ -87,6 +88,20 @@ def morse_letter(code: str, wpm: float, freq: float, volume: float) -> np.ndarra
     return np.concatenate(parts)
 
 
+def ffmpeg() -> str:
+    """Ścieżka do ffmpeg: systemowy z PATH albo dostarczony przez pip (imageio-ffmpeg)."""
+    path = shutil.which("ffmpeg")
+    if path:
+        return path
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        sys.exit("Nie znaleziono ffmpeg. Zainstaluj go poleceniem:\n"
+                 "    pip install imageio-ffmpeg\n"
+                 "albo systemowo, np.: sudo apt install ffmpeg")
+
+
 def speak(text: str, lang: str, engine: str) -> np.ndarray:
     """Synteza mowy (gTTS online lub espeak-ng offline) -> mono float32."""
     if engine == "gtts":
@@ -99,7 +114,7 @@ def speak(text: str, lang: str, engine: str) -> np.ndarray:
         raw = subprocess.run(["espeak-ng", "-v", lang, "-s", "140", "--stdout", text],
                              capture_output=True, check=True).stdout
     pcm = subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-i", "pipe:0",
+        [ffmpeg(), "-loglevel", "error", "-i", "pipe:0",
          "-f", "s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "pipe:1"],
         input=raw, capture_output=True, check=True,
     ).stdout
@@ -116,7 +131,7 @@ def save(audio: np.ndarray, path: str) -> None:
             w.writeframes(data)
     else:  # mp3 / ogg / itp. przez ffmpeg
         subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ac", "1",
+            [ffmpeg(), "-y", "-loglevel", "error", "-f", "s16le", "-ac", "1",
              "-ar", str(SAMPLE_RATE), "-i", "pipe:0", path],
             input=data, check=True,
         )
