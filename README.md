@@ -48,6 +48,17 @@ python morse_audio.py "A E T M" --random-words 15 --length 3-5 -o grupy.mp3
 
 `--spell` sprawia, że głos literuje także zwykłe słowa zamiast je wymawiać. Między literami w słowie jest przerwa 3 jednostek, między słowami frazy 7 jednostek (standard).
 
+## Farnsworth
+
+Litery nadawane szybko (`--wpm`), ale z wydłużonymi przerwami między literami i słowami, tak żeby średnia prędkość wynosiła `--farnsworth`. Dzięki temu od początku uczysz się brzmienia znaku przy docelowej prędkości, a masz czas na rozpoznanie.
+
+```bash
+python morse_audio.py --words KOT DOM "ALA MA KOTA" --wpm 20 --farnsworth 8 -o slowa.mp3
+python morse_audio.py "A E T M" --random-words 15 --wpm 20 --farnsworth 10 -o grupy.mp3
+```
+
+Przerwy liczone są wzorem ARRL. `--farnsworth` musi być mniejsze niż `--wpm`. Przy pojedynczych literach zmienia się tylko brzmienie znaku (ustawione przez `--wpm`), bo odstęp między literami wyznaczają tam `--pause` i `--gap`.
+
 ## Kolejność znaków (`--mode`)
 
 | Tryb | Przykład dla `A E T`, `-r 2` |
@@ -68,6 +79,7 @@ W trybach losowych ten sam znak nie pojawia się dwa razy pod rząd. `--seed 123
 | `--count` / `-n` | liczba znaków w trybie `random` | rozmiar grupy × repeat |
 | `--seed` | ziarno losowania | — |
 | `--wpm` / `-w` | prędkość nadawania (słowa na minutę, wzorzec PARIS) | 20 |
+| `--farnsworth` / `-f` | efektywna prędkość Farnswortha (mniejsza niż `--wpm`) | — |
 | `--pause` / `-p` | przerwa w sekundach między Morse'em a głosem | 1.0 |
 | `--gap` / `-g` | przerwa po głosie, przed następnym znakiem | 1.5 |
 | `--freq` | wysokość tonu w Hz | 700 |

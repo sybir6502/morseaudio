@@ -19,6 +19,7 @@ Przykłady:
     python morse_audio.py --words KOT DOM "ALA MA KOTA" --shuffle -o slowa.mp3
     python morse_audio.py --words-file slowa.txt --mode random -n 30
     python morse_audio.py "A E T M" --random-words 15 --length 3-5
+    python morse_audio.py --words KOT DOM --wpm 20 --farnsworth 8
 """
 
 import argparse
@@ -92,16 +93,31 @@ def morse_letter(code: str, wpm: float, freq: float, volume: float) -> np.ndarra
     return np.concatenate(parts)
 
 
-def morse_text(text: str, wpm: float, freq: float, volume: float) -> np.ndarray:
-    """Słowo lub fraza: przerwa między literami = 3 jednostki, między słowami = 7."""
+def spacing(wpm: float, farnsworth: float | None) -> tuple[float, float]:
+    """
+    Przerwy [s] (między literami, między słowami).
+    Bez Farnswortha: 3 i 7 jednostek. Z Farnsworthem (wzór ARRL): litery nadawane
+    z prędkością `wpm`, a przerwy wydłużone tak, by średnia prędkość = `farnsworth`.
+    """
     unit = 1.2 / wpm
+    if not farnsworth or farnsworth >= wpm:
+        return 3 * unit, 7 * unit
+    delay = (60 * wpm - 37.2 * farnsworth) / (farnsworth * wpm)  # łączny czas przerw na słowo
+    return 3 * delay / 19, 7 * delay / 19
+
+
+def morse_text(text: str, wpm: float, freq: float, volume: float,
+               farnsworth: float | None = None) -> np.ndarray:
+    """Słowo lub fraza: przerwa między literami = 3 jednostki, między słowami = 7
+    (albo dłuższe przy Farnsworthcie)."""
+    char_gap, word_gap = spacing(wpm, farnsworth)
     parts = []
     for wi, word in enumerate(text.split()):
         if wi:
-            parts.append(silence(unit * 7))
+            parts.append(silence(word_gap))
         for li, c in enumerate(word):
             if li:
-                parts.append(silence(unit * 3))
+                parts.append(silence(char_gap))
             parts.append(morse_letter(MORSE[c], wpm, freq, volume))
     return np.concatenate(parts)
 
@@ -291,6 +307,9 @@ def main() -> None:
                    help="liczba elementów w trybie random (domyślnie rozmiar listy * repeat)")
     p.add_argument("--seed", type=int, help="ziarno losowania (ta sama kolejność przy kolejnym uruchomieniu)")
     p.add_argument("-w", "--wpm", type=float, default=20, help="prędkość nadawania w słowach/min (domyślnie 20)")
+    p.add_argument("-f", "--farnsworth", type=float, metavar="WPM",
+                   help="Farnsworth: efektywna prędkość (mniejsza niż --wpm); litery są nadawane "
+                        "z prędkością --wpm, a przerwy między nimi są wydłużone")
     p.add_argument("-p", "--pause", type=float, default=1.0,
                    help="przerwa [s] między Morsem a głosem (domyślnie 1.0)")
     p.add_argument("-g", "--gap", type=float, default=1.5,
@@ -302,6 +321,12 @@ def main() -> None:
                    help="silnik mowy: gtts (Google, online, ładny głos) lub espeak (offline)")
     p.add_argument("--no-voice", action="store_true", help="tylko Morse, bez głosu")
     args = p.parse_args()
+    if args.farnsworth and args.farnsworth >= args.wpm:
+        p.error("--farnsworth musi być mniejsze niż --wpm (np. --wpm 20 --farnsworth 10)")
+    if args.farnsworth:
+        cg, wg = spacing(args.wpm, args.farnsworth)
+        print(f"Farnsworth: litery {args.wpm:g} WPM, efektywnie {args.farnsworth:g} WPM "
+              f"(przerwa między literami {cg:.2f} s, między słowami {wg:.2f} s)")
 
     rng = random.Random(args.seed)
 
@@ -332,7 +357,7 @@ def main() -> None:
 
         parts = [silence(0.5)]
         for item in sequence:
-            parts.append(morse_text(item, args.wpm, args.freq, args.volume))
+            parts.append(morse_text(item, args.wpm, args.freq, args.volume, args.farnsworth))
             if not args.no_voice:
                 text = spoken_text(item, args.lang, spell)
                 if text not in voice_cache:
